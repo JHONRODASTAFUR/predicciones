@@ -201,9 +201,10 @@ function pintarEscalera() {
       if (pick) { const r = consejoEsc(pick, o, st); nivel = r.nivel; html = `${esc(r.texto)}${r.prudente > 0 ? ` Un importe prudente sería ${soles(r.prudente)}.` : ""}`; }
       else html = "Apuesta elegida por ti: el programa no la analizó, solo la registra.";
       if (monto > 0) {
-        html += `<br>Con <b>${soles(monto)}</b> a cuota <b>${num(o)}</b>: si aciertas ganas <b>${soles(monto * (o - 1))}</b> y tu capital pasa a <b>${soles(st.actual + monto * (o - 1))}</b>; si fallas pierdes ${soles(monto)} y queda en <b>${soles(st.actual - monto)}</b>.`;
-        if (monto > st.actual + 0.005) html += `<br><b>Esa cantidad es mayor que tu capital actual (${soles(st.actual)}).</b>`;
-        else if (st.actual > 0 && monto >= st.actual - 0.005) html += `<br><b>Vas con todo:</b> un solo fallo deja la escalera en cero.${pick ? ` Con ${pct(pick.p)} de acierto por día, encadenar 5 aciertos seguidos pasa cerca de ${Math.round(pick.p ** 5 * 100)} de cada 100 veces, y 10 seguidos, ${Math.round(pick.p ** 10 * 100)} de cada 100.` : ""}`;
+        const cap = Math.max(st.actual, monto);       // si apuestas más de lo registrado, el capital se ajusta a esa cantidad
+        html += `<br>Con <b>${soles(monto)}</b> a cuota <b>${num(o)}</b>: si aciertas ganas <b>${soles(monto * (o - 1))}</b> y tu capital pasa a <b>${soles(cap + monto * (o - 1))}</b>; si fallas pierdes ${soles(monto)} y queda en <b>${soles(cap - monto)}</b>.`;
+        if (monto > st.actual + 0.005) html += `<br>Es más que tu capital registrado (${soles(st.actual)}): al registrarla, tu capital se ajusta solo a ${soles(monto)}.`;
+        if (monto >= cap - 0.005) html += `<br><b>Vas con todo:</b> un solo fallo deja la escalera en cero.${pick ? ` Con ${pct(pick.p)} de acierto por día, encadenar 5 aciertos seguidos pasa cerca de ${Math.round(pick.p ** 5 * 100)} de cada 100 veces, y 10 seguidos, ${Math.round(pick.p ** 10 * 100)} de cada 100.` : ""}`;
       }
       out.className = `veredicto ${nivel}`; out.innerHTML = html;
     };
@@ -213,7 +214,8 @@ function pintarEscalera() {
       const o = numero("#esc-cuota"), monto = Math.round(numero("#esc-monto") * 100) / 100;
       if (!(o > 1)) return toast("Escribe la cuota (mayor que 1)");
       if (!(monto > 0)) return toast("Escribe la cantidad que vas a apostar");
-      if (monto > st.actual + 0.005) return toast(`No puedes registrar más que tu capital actual (${soles(st.actual)}). Cambia el capital inicial si pusiste más dinero.`);
+      // sin restricciones: si pones más de lo que había registrado, se entiende que añadiste dinero y el capital se ajusta
+      if (monto > st.actual + 0.005) ESC.inicial = Math.round((ESC.inicial + monto - st.actual) * 100) / 100;
       const base = pick ? { id: pick.id, cod: pick.cod, partido: `${pick.h} vs ${pick.a}`, liga: pick.lg, sel: pick.txt, tipo: pick.tipo }
         : { id: "propia-" + Date.now(), cod: null, partido: $("#esc-partido").value.trim(), sel: $("#esc-sel").value.trim(), tipo: "propia" };
       if (!base.partido || !base.sel) return toast("Escribe el partido y la selección");
