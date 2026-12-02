@@ -7,6 +7,36 @@ Se actualiza: solo, con la tarea de Windows "PrediccionesFutbol":
               Si no hay internet, muestra lo último guardado y avisa.
 No necesita:  a Claude, cuentas ni claves.
 
+ESCALERA DIARIA (versión 3.3, desde el 2/12/2026)
+  Pestaña «Escalera»: UNA sola apuesta recomendada por día, o ninguna.
+  - Cómo elige (motor\escalera.py): de los partidos de HOY que aún no empiezan, descarta los que no pasan el
+    filtro de seguridad; de los que quedan toma los mercados sencillos ya validados (1X2, doble oportunidad,
+    empate no válido, goles, goles por equipo, ambos marcan, hándicap) con cuota entre 1,30 y 1,50, y se
+    queda con el de mayor probabilidad prudente. Si ninguno cumple: «HOY NO HAY UNA APUESTA RECOMENDABLE».
+  - Filtro de seguridad: sin cuotas de referencia, datos insuficientes, alerta roja, modelo y cuotas que se
+    contradicen, cuotas moviéndose en contra, alineación con muchos cambios, jugador determinante en duda,
+    equipo muy irregular, probabilidad demasiado incierta o calidad de datos menor de 60 sobre 100.
+  - La elección queda fijada todo el día (no cambia con cada actualización). Si antes del partido deja de
+    cumplir el filtro, se avisa y no se recomienda otra. Al terminar el partido se anota sola el resultado
+    (datos\escalera.json), y la pestaña muestra el acierto real de la regla.
+  - Cuotas: el programa no lee Betano. Usa la cuota que publica ESPN si existe; si no, la estima con la
+    probabilidad y el margen habitual. La cuota real de Betano la escribes tú, y con ella se decide:
+      · supera la cuota mínima  → importe completo (por defecto 2 % del capital actual)
+      · cuota normal de mercado → la mitad (pagas el margen de la casa)
+      · cuota baja, fuera del rango o sospechosamente alta → hoy no se apuesta
+    Con confianza «media» el importe vuelve a bajar a la mitad.
+  - Capital (se guarda solo en el dispositivo): capital inicial y actual, importe sugerido, ganancia neta,
+    historial, aciertos y gráfico. Sin martingala: el importe es un porcentaje fijo del capital actual, baja
+    después de perder y nunca sube para recuperar. Tope por apuesta y pausa automática configurables.
+  - Duplicadoras (cuota cerca de 2,00): NO existe una duplicadora segura. Solo se acepta si la cuota real
+    supera la cuota mínima calculada, y con la cuarta parte del importe. Pasa muy pocas veces.
+  - Lectura honesta: las probabilidades salen de las cuotas del mercado, así que en promedio la casa
+    conserva su margen. En la prueba con el historial (29 días, cuotas estimadas) la regla acertó 20 de 29
+    (69 %) y para no perder a esa cuota hacía falta 76 %: 100 soles habrían quedado en 94,40. Son pocos
+    días, pero no hay ganancia demostrada. La escalera ayuda a elegir mejor y a no arriesgar de más.
+  - Para cambiar el rango de cuota: CUOTA_MIN y CUOTA_MAX al inicio de motor\escalera.py.
+  - Volver a la versión anterior:   git checkout antes-escalera-2026-12-02
+
 IDENTIDAD «R DE RODAS» (rediseño visual del 23/11/2026)
   Solo cambia la presentación: no se tocó ningún cálculo, probabilidad ni función.
   - Marca: monograma R original (inclinado, azul eléctrico a turquesa). Archivos en web\:

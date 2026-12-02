@@ -135,6 +135,7 @@ def main():
                           f'<script>window.PF_ESTATICO = true;</script>\n<script src="app.js?v={v}"></script>')
     index = index.replace('<script src="panel.js"></script>', f'<script src="panel.js?v={v}"></script>')
     index = index.replace('<script src="auditoria.js"></script>', f'<script src="auditoria.js?v={v}"></script>')
+    index = index.replace('<script src="escalera.js"></script>', f'<script src="escalera.js?v={v}"></script>')
     index = index.replace('href="estilos.css"', f'href="estilos.css?v={v}"')
     index = index.replace('href="marca.css"', f'href="marca.css?v={v}"')
     (SALIDA / "index.html").write_text(index, encoding="utf-8")

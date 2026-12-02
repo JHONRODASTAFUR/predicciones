@@ -34,6 +34,7 @@
       <symbol id="i-tablas" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.500"/><path d="M3 10h18M3 15h18M9 4v16"/></symbol>
       <symbol id="i-modelo" viewBox="0 0 24 24"><path d="M4 4v16h16M7.500 15.500l4-4.500 3 3 5-6.500"/></symbol>
       <symbol id="i-ayuda" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.600 9.400a2.500 2.500 0 1 1 3.600 2.300c-.800.400-1.200 1-1.200 1.800M12 17h.01"/></symbol>
+      <symbol id="i-escalera" viewBox="0 0 24 24"><path d="M3 20h5v-4h4v-4h4V8h5M16 4h5v5"/></symbol>
       <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
       <symbol id="i-actualizar" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.300-4.300L4 8.500M4 4v4.500h4.500M4 13a8 8 0 0 0 14.300 4.300L20 15.500M20 20v-4.500h-4.500"/></symbol>
       <symbol id="i-buscar" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/></symbol>
@@ -50,6 +51,7 @@
   <nav id="nav" aria-label="Secciones">
     <button data-vista="panel" class="activo" aria-current="page"><svg class="ni" aria-hidden="true"><use href="#i-panel"/></svg><span>Panel</span></button>
     <button data-vista="partidos"><svg class="ni" aria-hidden="true"><use href="#i-partidos"/></svg><span>Partidos</span></button>
+    <button data-vista="escalera"><svg class="ni" aria-hidden="true"><use href="#i-escalera"/></svg><span>Escalera</span></button>
     <button data-vista="comparar"><svg class="ni" aria-hidden="true"><use href="#i-comparar"/></svg><span>Comparar</span></button>
     <button data-vista="combinada"><svg class="ni" aria-hidden="true"><use href="#i-combinada"/></svg><span>Combinadas</span></button>
     <button data-vista="banca"><svg class="ni" aria-hidden="true"><use href="#i-banca"/></svg><span>Mi banca</span></button>
@@ -79,6 +81,7 @@
   </section>
 
   <section class="vista activa" id="v-panel"></section>
+  <section class="vista" id="v-escalera"></section>
   <section class="vista" id="v-comparar"></section>
   <section class="vista" id="v-combinada"></section>
   <section class="vista" id="v-banca"></section>
@@ -134,5 +137,6 @@
 <script src="app.js"></script>
 <script src="panel.js"></script>
 <script src="auditoria.js"></script>
+<script src="escalera.js"></script>
 </body>
 </html>

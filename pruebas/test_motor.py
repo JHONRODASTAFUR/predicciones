@@ -17,7 +17,7 @@ import numpy as np
 BASE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE))
 
-from motor import apuestas, auditoria, goles, inteligencia, modelo, necesidad, simulacion  # noqa: E402
+from motor import apuestas, auditoria, escalera, goles, inteligencia, modelo, necesidad, simulacion  # noqa: E402
 
 
 def matriz(lh=1.45, la=1.10, rho=-0.05):
@@ -342,6 +342,113 @@ class PaqueteWeb(unittest.TestCase):
         self.assertEqual(len(d["alineacion"]["h"]["jugadores"]), 11)
 
 
+AHORA = dt.datetime.now().astimezone().replace(hour=9, minute=0, second=0, microsecond=0).astimezone(dt.timezone.utc)
+
+
+def _pe(i, horas=3.0, prud=0.72, justa=1.45, cod="1X", grupo="Doble oportunidad", base="mercado", veredicto="condicional",
+        conf="alta", senales=(), disc=(), cuota_casa=None, minima=None, alineacion=None):
+    """Partido de mentira para la escalera: un solo mercado, con todo lo que mira el filtro."""
+    f = {"cod": cod, "txt": f"Selección {i}", "grupo": grupo, "p": prud + 0.02, "p10": prud - 0.06, "p90": prud + 0.08,
+         "prud": prud, "p_dev": 0.0, "justa": justa, "minima": minima or round(justa * 1.08, 2), "alerta": round(justa * 1.3, 2)}
+    if cuota_casa:
+        f["cuota_casa"] = cuota_casa
+    ult = [{"gf": 1, "gc": 1}, {"gf": 2, "gc": 1}, {"gf": 1, "gc": 0}, {"gf": 0, "gc": 0}, {"gf": 1, "gc": 2}]
+    return {"id": str(i), "lg": "a.1", "estado": "pre", "fecha": (AHORA + dt.timedelta(hours=horas)).strftime("%Y-%m-%dT%H:%MZ"),
+            "h": {"id": f"h{i}", "n": f"Local {i}"}, "a": {"id": f"a{i}", "n": f"Visita {i}"},
+            "pred": {"pH": 0.5, "pD": 0.27, "pA": 0.23, "lh": 1.5, "la": 1.0, "conf": conf},
+            "mercado": {"margen": 0.06, "proveedor": "DraftKings", "pH": 0.5, "pD": 0.27, "pA": 0.23},
+            "ctx": {"h": {"forma": "EGGEP", "ultimos": ult}, "a": {"forma": "EGGEP", "ultimos": ult}},
+            "senales": list(senales), "alineacion": alineacion,
+            "apuesta": {"base": base, "mercados": [f], "perfiles": {"equilibrado": {"cod": cod, "riesgo": "bajo"}}},
+            "intel": {"veredicto": {"cod": veredicto}, "discrepancias": list(disc), "riesgos": [],
+                      "claves": {"h": [{"id": "j9", "n": "Goleador"}]}}}
+
+
+class Escalera(unittest.TestCase):
+    def test_una_sola_y_la_de_mayor_probabilidad(self):
+        r, _ = escalera.elegir([_pe(1, prud=0.70), _pe(2, prud=0.74), _pe(3, prud=0.68)], AHORA)
+        self.assertEqual(r["estado"], "apuesta")
+        self.assertEqual(r["pick"]["id"], "2")
+        self.assertEqual(r["candidatos"], 3)
+        self.assertTrue(escalera.CUOTA_MIN <= r["pick"]["cuota_ref"] <= escalera.CUOTA_MAX)
+        self.assertFalse(r["pick"]["cuota_real"])                    # sin cuota publicada: se avisa que es estimada
+        self.assertIn(r["pick"]["confianza"], ("alta", "media"))     # confianza ≠ probabilidad
+
+    def test_filtro_de_seguridad(self):
+        malos = [_pe(1, base="modelo"), _pe(2, veredicto="no"), _pe(3, conf="baja"),
+                 _pe(4, senales=[{"nivel": "rojo", "texto": "calor"}]),
+                 _pe(5, disc=[{"tipo": "modelo-mercado", "nivel": "amarillo", "texto": "x"}]),
+                 _pe(6, justa=1.20), _pe(7, justa=1.80),               # cuota fuera de 1,30-1,50
+                 _pe(8, horas=0.2), _pe(9, horas=30),                  # a punto de empezar / no es de hoy
+                 _pe(10, prud=0.62),                                   # demasiado incierta
+                 _pe(11, grupo="Margen de victoria")]
+        r, _ = escalera.elegir(malos, AHORA)
+        self.assertEqual(r["estado"], "sin_apuesta")
+        self.assertEqual(r["mensaje"], "HOY NO HAY UNA APUESTA RECOMENDABLE")
+        self.assertTrue(r["motivos"])
+        r, _ = escalera.elegir(malos + [_pe(12, prud=0.69)], AHORA)   # con uno bueno, se elige ese y solo ese
+        self.assertEqual(r["pick"]["id"], "12")
+
+    def test_jugador_determinante_en_duda(self):
+        al = {"estado": "probable", "h": {"jugadores": [{"id": "j9", "n": "Goleador", "posible_baja": {"tipo": "lesion"}}]},
+              "a": {"jugadores": []}}
+        r, _ = escalera.elegir([_pe(1, prud=0.75, alineacion=al), _pe(2, prud=0.69)], AHORA)
+        self.assertEqual(r["pick"]["id"], "2")
+        r, _ = escalera.elegir([_pe(1, prud=0.75, alineacion=al, cod="O1.5", grupo="Goles")], AHORA)
+        self.assertEqual(r["pick"]["id"], "1")                         # en un mercado de goles esa duda no lo excluye
+
+    def test_duplicadora_solo_si_la_cuota_real_tiene_valor(self):
+        normal = _pe(1, prud=0.70)
+        estimada = _pe(2, prud=0.46, justa=2.12, cod="1", grupo="1X2")                    # ~2,00 estimada
+        r, dup = escalera.elegir([normal, estimada], AHORA)
+        self.assertEqual(r["pick"]["tipo"], "escalera")               # la duplicadora no desplaza a la normal
+        self.assertFalse(dup["cumple"])
+        con_valor = _pe(3, prud=0.46, justa=2.12, cod="1", grupo="1X2", cuota_casa=2.20, minima=2.15)
+        r, dup = escalera.elegir([normal, con_valor], AHORA)
+        self.assertEqual(r["pick"]["tipo"], "duplicadora")            # paga más que la cuota mínima: tiene valor
+        self.assertTrue(dup["cumple"])
+
+    def test_se_fija_una_por_dia_y_se_anota_el_resultado(self):
+        import tempfile
+        liq = lambda e: (e["h"]["g"], e["a"]["g"])                    # noqa: E731
+        with tempfile.TemporaryDirectory() as d:
+            ruta = Path(d) / "escalera.json"
+            a = escalera.actualizar(ruta, [_pe(1, prud=0.70)], {}, {}, AHORA, liq, modelo.liquidar)
+            self.assertEqual(a["hoy"]["pick"]["id"], "1")
+            # más tarde aparece un partido mejor: la apuesta del día NO cambia
+            b = escalera.actualizar(ruta, [_pe(1, prud=0.70), _pe(2, prud=0.78)], {}, {}, AHORA + dt.timedelta(hours=1), liq, modelo.liquidar)
+            self.assertEqual(b["hoy"]["pick"]["id"], "1")
+            self.assertEqual(sum(1 for x in b["dias"] if x.get("pick")), 1)
+            # si antes de empezar deja de cumplir el filtro, se avisa (sin recomendar otra)
+            c = escalera.actualizar(ruta, [_pe(1, prud=0.70, veredicto="no")], {}, {}, AHORA + dt.timedelta(hours=2), liq, modelo.liquidar)
+            self.assertEqual(c["hoy"]["pick"]["id"], "1")
+            self.assertIn("aviso", c["hoy"])
+            # al día siguiente, con el partido terminado 2-0, la «1X» queda ganada
+            fin = {"1": {"fin": True, "h": {"g": 2}, "a": {"g": 0}}}
+            z = escalera.actualizar(ruta, [], fin, {}, AHORA + dt.timedelta(days=1), liq, modelo.liquidar)
+            ayer = next(x for x in z["dias"] if x.get("pick"))
+            self.assertEqual(ayer["res"], "gana")
+            self.assertEqual(z["resumen"]["ganadas"], 1)
+            self.assertEqual(z["hoy"]["estado"], "sin_apuesta")       # hoy no hay partidos: no se inventa nada
+
+    def test_prueba_historica(self):
+        hist = {}
+        for k in range(12):
+            gana = k % 4 != 0                                          # 9 de 12
+            hist[str(k)] = {"fecha": f"2026-11-{k + 1:02d}T20:00Z", "res": [1, 0], "apuesta": {"base": "mercado", "perfiles": {
+                "equilibrado": {"cod": "1X", "p": 0.74, "p10": 0.66, "prud": 0.70, "p_dev": 0.0, "justa": 1.45, "riesgo": "bajo",
+                                "res": "gana" if gana else "pierde"},
+                "arriesgado": {"cod": "1", "p": 0.5, "p10": 0.4, "prud": 0.45, "justa": 2.0, "riesgo": "bajo", "res": "gana"}}}}
+        r = escalera.retro(hist)
+        self.assertEqual(r["dias"], 12)
+        self.assertEqual(r["ganadas"], 9)
+        self.assertAlmostEqual(r["cuota_media"], 1.37, places=2)
+        self.assertAlmostEqual(r["acierto_necesario"], 1 / 1.37, places=3)
+        self.assertAlmostEqual(r["rendimiento"], (9 * 0.37 - 3) / 12, places=3)
+        self.assertEqual(len(r["serie"]), 12)
+        self.assertEqual(escalera.retro({})["dias"], 0)
+
+
 class Marca(unittest.TestCase):
     """El rediseño (identidad R de Rodas) no puede quitar secciones ni romper lo que la página necesita."""
     WEB = BASE / "web"
@@ -350,7 +457,7 @@ class Marca(unittest.TestCase):
         self.html = (self.WEB / "index.html").read_text(encoding="utf-8")
 
     def test_siguen_todas_las_secciones_y_controles(self):
-        for v in ("panel", "partidos", "comparar", "combinada", "banca", "auditoria", "resultados", "tablas", "modelo", "ayuda"):
+        for v in ("panel", "partidos", "escalera", "comparar", "combinada", "banca", "auditoria", "resultados", "tablas", "modelo", "ayuda"):
             self.assertIn(f'data-vista="{v}"', self.html, v)
             self.assertIn(f'id="v-{v}"', self.html, v)
         for i in ("dias", "buscar", "filtro-liga", "solo-dest", "perfil", "lista", "btn-actualizar", "estado-txt",
@@ -369,10 +476,11 @@ class Marca(unittest.TestCase):
     def test_la_pagina_web_se_puede_armar(self):
         # publicar_web.py busca estas etiquetas exactas para ponerles la versión
         for s in ("<head>", '<script src="app.js"></script>', '<script src="panel.js"></script>',
-                  '<script src="auditoria.js"></script>', 'href="estilos.css"', 'href="marca.css"'):
+                  '<script src="auditoria.js"></script>', '<script src="escalera.js"></script>', 'href="estilos.css"',
+                  'href="marca.css"'):
             self.assertIn(s, self.html, s)
         fuente = (BASE / "publicar_web.py").read_text(encoding="utf-8")
-        for s in ("panel.js", "auditoria.js", "estilos.css", "marca.css"):
+        for s in ("panel.js", "auditoria.js", "escalera.js", "estilos.css", "marca.css"):
             self.assertIn(s, fuente, s)
 
     def test_no_promete_ganancias(self):

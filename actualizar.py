@@ -26,6 +26,7 @@ from motor import datos, geo, modelo  # noqa: E402
 from motor import conjunto, noticias  # noqa: E402
 from motor import inteligencia, simulacion, version  # noqa: E402
 from motor import auditoria, goles, necesidad  # noqa: E402
+from motor import escalera  # noqa: E402
 
 
 # Con cuotas, los goles esperados se anclan al mercado. Evidencia (prueba retrospectiva de 52 semanas, 8 444
@@ -134,6 +135,17 @@ log = logging.getLogger("actualizar")
 ARCHIVO_TABLAS = C.DATOS / "tablas.json"
 ARCHIVO_LAMBDAS_OOS = C.DATOS / "lambdas_fuera_de_muestra.json"
 ARCHIVO_MOVIMIENTOS = C.DATOS / "cuotas_movimiento.json"     # fotos de las cuotas en cada actualización
+ARCHIVO_ESCALERA = C.DATOS / "escalera.json"                 # la apuesta de cada día y su resultado real
+
+
+def poner_escalera(partidos, D, hist, abstener):
+    """Escalera diaria (motor/escalera.py): fija la única apuesta de hoy y anota resultados. Nunca tumba la corrida."""
+    try:
+        return escalera.actualizar(ARCHIVO_ESCALERA, partidos, {e["id"]: e for e in D.eventos}, hist,
+                                   dt.datetime.now(dt.timezone.utc), datos.marcador_90, modelo.liquidar, abstener)
+    except Exception:
+        log.warning("Sin escalera diaria: %s", traceback.format_exc(limit=3))
+        return None
 VENTANA_RAPIDA_H = 2.5         # la revisión de cada 15 min mira los partidos que empiezan en este plazo
 
 
@@ -789,6 +801,7 @@ def ejecutar_rapido():
     hist = actualizar_historial(env["hist"], nuevos, {e["id"]: e for e in D.eventos})
     guardar_historial(hist)
     poner_momentos(previas["partidos"], hist)
+    previas["escalera"] = poner_escalera(previas["partidos"], D, hist, env.get("abstener")) or previas.get("escalera")
     escribir_json(ARCHIVO_MOVIMIENTOS, env["mov"])
     escribir_json(C.ARCHIVO_PREDICCIONES, previas)
     estado(corriendo=False, fase="Listo", progreso=100, ultima_ok=ahora_iso(), error=None)
@@ -1012,6 +1025,7 @@ def ejecutar(forzar=False):
     res = {
         "generado": ahora_iso(), "vida_media": vida, "version_modelo": version.VERSION_MODELO,
         "simulacion": {"n": simulacion.N_SIM, "lotes": simulacion.LOTES},
+        "escalera": poner_escalera(salida, D, hist, env.get("abstener")),
         "auditoria": aud, "goles": ajuste.get("goles"), "extras_prueba": {
             k: {"n": len(v), "pasan": sum(1 for x in v.values() if x.get("ok"))}
             for k, v in (ajuste.get("extras") or {}).items()},

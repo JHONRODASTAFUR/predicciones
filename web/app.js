@@ -1354,6 +1354,14 @@ function pintarAyuda() {
     ["D25", "Perfil de errores", "No disponible", "Requiere datos de eventos por jugador que las fuentes gratuitas no dan."],
   ];
   $("#v-ayuda").innerHTML = `<h2>Cómo funciona</h2>
+  <h3>Escalera diaria (versión 3.3)</h3>
+  <ul>
+    <li><b>Una sola apuesta al día, o ninguna.</b> Entre los partidos de hoy que pasan el filtro de seguridad, elige la selección más probable con cuota entre 1,30 y 1,50. Si ninguna cumple, dice «HOY NO HAY UNA APUESTA RECOMENDABLE».</li>
+    <li><b>Filtro de seguridad:</b> fuera los partidos sin cuotas de referencia, con datos insuficientes, con alertas rojas, donde el modelo y las cuotas se contradicen, con un jugador determinante en duda o con equipos muy irregulares.</li>
+    <li><b>La cuota real la escribes tú</b> (el programa no lee Betano). Según esa cuota te dice si compensa y qué importe prudente usar: un porcentaje fijo de tu capital actual, que nunca sube para recuperar pérdidas.</li>
+    <li><b>Duplicadoras:</b> no existe una duplicadora segura. Solo se acepta si Betano paga más que la cuota mínima calculada, y aun así con la cuarta parte del importe.</li>
+    <li><b>Resultados reales:</b> la apuesta del día queda fijada, se anota sola al terminar el partido y la pestaña muestra cómo le va de verdad a la regla.</li>
+  </ul>
   <h3>Novedades de la versión 3.1 (auditoría)</h3>
   <ul>
     <li><b>Necesidad en la tabla:</b> qué se juega cada equipo (título, copas, descenso), con probabilidad simulada en las ligas de ida y vuelta, y si necesita ganar o le sirve el empate. Es contexto: necesitar ganar no es tener más probabilidad de ganar.</li>
