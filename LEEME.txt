@@ -25,9 +25,15 @@ ESCALERA DIARIA (versión 3.3, desde el 2/12/2026)
       · cuota normal de mercado → la mitad (pagas el margen de la casa)
       · cuota baja, fuera del rango o sospechosamente alta → hoy no se apuesta
     Con confianza «media» el importe vuelve a bajar a la mitad.
-  - Capital (se guarda solo en el dispositivo): capital inicial y actual, importe sugerido, ganancia neta,
-    historial, aciertos y gráfico. Sin martingala: el importe es un porcentaje fijo del capital actual, baja
-    después de perder y nunca sube para recuperar. Tope por apuesta y pausa automática configurables.
+  - Capital (se guarda solo en el dispositivo): capital inicial y actual, ganancia neta, historial, aciertos,
+    escalones seguidos y gráfico.
+  - Registro libre (desde el 2/12/2026, versión 3.4): TÚ escribes la cuota y la cantidad que apuestas y se
+    registra. El programa aconseja (si la cuota compensa, cuánto ganarías, cómo queda el capital) pero no
+    bloquea. Capital inicial por defecto: S/ 20,63. Modo por defecto «Todo mi capital en cada apuesta»:
+    si aciertas el capital crece con la cuota; si fallas una vez queda en cero y la escalera termina
+    («Empezar una escalera nueva» la archiva y arranca otra). El otro modo propone un porcentaje prudente.
+    También se puede registrar una apuesta elegida por ti (una sola por día); esa la marcas tú como
+    ganada o perdida.
   - Duplicadoras (cuota cerca de 2,00): NO existe una duplicadora segura. Solo se acepta si la cuota real
     supera la cuota mínima calculada, y con la cuarta parte del importe. Pasa muy pocas veces.
   - Lectura honesta: las probabilidades salen de las cuotas del mercado, así que en promedio la casa

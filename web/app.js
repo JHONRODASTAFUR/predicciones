@@ -1358,8 +1358,9 @@ function pintarAyuda() {
   <ul>
     <li><b>Una sola apuesta al día, o ninguna.</b> Entre los partidos de hoy que pasan el filtro de seguridad, elige la selección más probable con cuota entre 1,30 y 1,50. Si ninguna cumple, dice «HOY NO HAY UNA APUESTA RECOMENDABLE».</li>
     <li><b>Filtro de seguridad:</b> fuera los partidos sin cuotas de referencia, con datos insuficientes, con alertas rojas, donde el modelo y las cuotas se contradicen, con un jugador determinante en duda o con equipos muy irregulares.</li>
-    <li><b>La cuota real la escribes tú</b> (el programa no lee Betano). Según esa cuota te dice si compensa y qué importe prudente usar: un porcentaje fijo de tu capital actual, que nunca sube para recuperar pérdidas.</li>
-    <li><b>Duplicadoras:</b> no existe una duplicadora segura. Solo se acepta si Betano paga más que la cuota mínima calculada, y aun así con la cuarta parte del importe.</li>
+    <li><b>Tú pones la cuota y la cantidad</b> (el programa no lee Betano). Al escribirlas te dice si la cuota compensa, cuánto ganarías y cómo quedaría tu capital, pero no te bloquea: la decisión es tuya. Puedes ir con todo tu capital o con un porcentaje.</li>
+    <li><b>También puedes registrar una apuesta elegida por ti</b> en lugar de la del día. Sigue siendo una sola por día.</li>
+    <li><b>Duplicadoras:</b> no existe una duplicadora segura. El programa solo la recomienda si Betano paga más que la cuota mínima calculada.</li>
     <li><b>Resultados reales:</b> la apuesta del día queda fijada, se anota sola al terminar el partido y la pestaña muestra cómo le va de verdad a la regla.</li>
   </ul>
   <h3>Novedades de la versión 3.1 (auditoría)</h3>
