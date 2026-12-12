@@ -229,3 +229,28 @@ Comandos útiles (PowerShell, dentro de esta carpeta)
 
 Uso responsable: son probabilidades, no certezas. Ningún modelo garantiza acertar
 ni ganar dinero en apuestas.
+
+ESCALERA 3.5 - CORRECCIÓN DEL 12/12/2026 (por qué falló y qué cambió)
+---------------------------------------------------------------------
+Qué falló: del 2 al 12 de diciembre la escalera acertó 5 de 9 (prometía 73 %).
+  - 7 de 10 elecciónes fueron «Gana cualquiera, sin empate», un tipo de apuesta
+    que NUNCA se había probado con resultados reales. Salía elegido porque su
+    intervalo de incertidumbre es artificialmente estrecho. Las 4 pérdidas
+    fueron empates en ese mercado.
+  - La apuesta se congelaba de madrugada; si después aparecía una alerta
+    (cuotas en contra, alineación con muchos cambios) solo mostraba un aviso.
+Qué cambió:
+  1. Solo se eligen tipos de apuesta con 100 o más apuestas reales terminadas
+     y cuyo acierto no quede por debajo de lo prometido (escalera.respaldo).
+  2. Se ordena por la probabilidad central, ya no por la «prudente».
+  3. La elección es PROVISIONAL hasta 3 horas antes del partido: se revisa en
+     cada actualización y, si deja de cumplir el filtro, se cambia por otra o
+     el día queda sin apuesta. Después queda CONFIRMADA y ya no cambia.
+  4. Un 0-0 con prórroga ya se liquida (el «empate devuelve» del 6/12).
+  5. La pestaña muestra los números reales: acierto medido de cada tipo de
+     apuesta, acierto necesario a la cuota y resultado esperado por 100 soles.
+Lo que NO cambia y hay que saber: con 1 475 apuestas reales de cuota 1,30-1,50
+el programa acertó 70,2 % y hacía falta 73,0 %: -3,8 soles por cada 100.
+Ningún filtro probado vuelve positivo ese rango; solo hay valor si Betano
+paga la «cuota mínima con valor» o mas. Yendo con todo, encadenar 10 aciertos
+seguidos sale 3 de cada 100 veces. El registro sigue siendo libre, sin límites.

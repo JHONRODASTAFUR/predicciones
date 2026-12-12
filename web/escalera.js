@@ -82,7 +82,17 @@ function tarjetaPick(p, m, etiqueta) {
       <div class="cifra"><div class="t">Nivel de confianza</div><div class="v" style="text-transform:capitalize">${esc(p.confianza)}</div><div class="t">calidad de los datos ${p.evidencia}/100</div></div>
       <div class="cifra"><div class="t">Cuota de referencia</div><div class="v">${num(p.cuota_ref)}</div><div class="t">${p.cuota_real ? `publicada por ${esc(p.proveedor || "la casa")}` : "estimada (este mercado no trae cuota publicada)"}</div></div>
       <div class="cifra"><div class="t">Cuota mínima con valor</div><div class="v">${p.minima ? num(p.minima) : "–"}</div><div class="t">cuota justa ${num(p.justa)}</div></div>
-    </div>`;
+    </div>${respaldoEsc(p)}`;
+}
+
+// lo que de verdad pasó con este tipo de apuesta y lo que vale a la cuota de referencia (sin adornos)
+function respaldoEsc(p) {
+  const f = (DATOS.escalera.familias || []).find(x => x.nombre === p.familia);
+  const ev = p.p * p.cuota_ref - 1, evTxt = `${ev >= 0 ? "+" : "−"}${num(Math.abs(ev) * 100, 1)}`;
+  return `<div class="aviso ${ev >= 0 ? "info" : ""}"><b>Números reales de esta apuesta.</b>
+    ${f ? ` Este tipo («${esc(f.nombre)}») se probó en ${miles(f.n)} apuestas ya terminadas: acertó el <b>${pct(f.real, 1)}</b> (prometía ${pct(f.prometia, 1)}).` : " Este tipo de apuesta todavía no tiene resultados reales suficientes."}
+    A cuota ${num(p.cuota_ref)} hace falta acertar el <b>${pct(1 / p.cuota_ref, 1)}</b> para no perder y el programa le da ${pct(p.p, 1)}: por cada 100 soles el resultado esperado es <b>${evTxt} soles</b>.
+    ${p.minima ? `Solo tiene valor si Betano paga <b>${num(p.minima)} o más</b>.` : ""}</div>`;
 }
 
 // formulario de registro: tú pones la cuota y la cantidad. `propia` añade partido y selección escritos a mano.
@@ -105,16 +115,20 @@ function pintarEscalera() {
   const st = estadoEsc(), hoy = E.hoy, fechaHoy = hoyEsc(), alDia = hoy.fecha === fechaHoy;
   const p = alDia ? hoy.pick : null, m = p && DATOS.partidos.find(x => x.id === p.id);
   const mia = ESC.dias.find(a => a.fecha === fechaHoy), empezo = p && Date.parse(p.fecha) <= Date.now();
-  const [cmin, cmax] = E.reglas.cuota;
-  const libre = !mia && !st.sinCapital, conPick = p && !hoy.res && !empezo, propia = libre && (ESC_PROPIA || !conPick);
+  const [cmin, cmax] = E.reglas.cuota, prov = hoy.estado === "provisional", M = E.medido || {};
+  const seguidos = n => `${num(Math.pow(M.acierto || 0.7, n) * 100, 0)} de cada 100`;
+  const libre =!mia && !st.sinCapital, conPick = p && !hoy.res && !empezo, propia = libre && (ESC_PROPIA || !conPick);
   const registrada = mia ? `<div class="aviso info">Ya registraste la apuesta de hoy: <b>${soles(mia.monto)}</b> a cuota <b>${num(mia.cuota)}</b> en «${esc(mia.sel)}». ${mia.estado === "pendiente" ? `Si acierta ganas ${soles(mia.monto * (mia.cuota - 1))}.` : `Resultado: ${mia.estado}.`} Una sola por día; para corregirla, bórrala en «Mi historial».</div>` : "";
   const sinCap = st.sinCapital ? `<div class="aviso error"><b>Tu capital quedó en ${soles(st.actual)}: esta escalera terminó.</b> Para empezar otra, pulsa el botón; luego puedes cambiar el capital inicial. <div class="acciones"><button class="boton primario" id="esc-nueva">Empezar una escalera nueva</button></div></div>` : "";
   let dia;
   if (!alDia) dia = `<div class="vacio">Todavía no se calcula la apuesta de hoy (los datos son del ${esc(hoy.fecha)}). Pulsa «Actualizar ahora».</div>`;
   else if (!p) dia = `<div class="esc-no"><b>${esc(hoy.mensaje || "HOY NO HAY UNA APUESTA RECOMENDABLE")}</b>
-      <p>Ningún partido de hoy pasó el filtro de seguridad con una cuota entre ${num(cmin)} y ${num(cmax)}. No se fuerza una apuesta: mañana se vuelve a mirar.</p>
+      <p>Ningún partido de hoy pasó el filtro de seguridad con una cuota entre ${num(cmin)} y ${num(cmax)}. No se fuerza una apuesta: se vuelve a mirar en cada actualización y mañana.</p>
+      ${hoy.cambio ? `<p><b>Hoy se retiró la elección:</b> ${esc(hoy.cambio)}.</p>` : ""}
       ${lista(hoy.motivos, "")}</div>`;
-  else dia = `<div class="esc-dia">${tarjetaPick(p, m, p.tipo === "duplicadora" ? "Apuesta del día · duplicadora con valor" : "Apuesta del día")}
+  else dia = `<div class="esc-dia">${tarjetaPick(p, m, p.tipo === "duplicadora" ? "Apuesta del día · duplicadora con valor" : prov ? "Elección provisional · todavía puede cambiar" : "Apuesta del día · confirmada")}
+      ${prov && !empezo ? `<div class="aviso"><b>Aún no está confirmada.</b> Se vuelve a revisar en cada actualización (cuotas, bajas, alineación) y queda firme ${hoy.confirma ? `a las <b>${esc(fmt(hoy.confirma, { hour: "2-digit", minute: "2-digit", hour12: false }))}</b>` : "3 horas antes del partido"}. Si deja de cumplir el filtro se cambia por otra o el día queda sin apuesta. Lo más seguro es esperar a que diga «confirmada».</div>` : ""}
+      ${hoy.cambio ? `<div class="aviso info"><b>Hoy se cambió la elección:</b> ${esc(hoy.cambio)}.</div>` : ""}
       ${hoy.aviso ? `<div class="aviso error"><b>Cambió una condición después de elegirla:</b> ${esc(hoy.aviso)}. Si todavía no apostaste, tenlo en cuenta.</div>` : ""}
       ${hoy.res ? `<div class="veredicto-ia ${hoy.res === "gana" ? "condicional" : "no"}"><b>Resultado: ${hoy.res === "gana" ? "GANADA" : hoy.res === "pierde" ? "PERDIDA" : esc(hoy.res)}</b><span>${hoy.marcador ? `marcador ${hoy.marcador[0]}-${hoy.marcador[1]}` : ""}</span></div>`
         : empezo ? `<div class="aviso">El partido ya empezó: esta recomendación ya no sirve para apostar.</div>` : ""}
@@ -125,9 +139,10 @@ function pintarEscalera() {
   const dp = alDia && p?.tipo !== "duplicadora" ? hoy.duplicadora : null, mdp = dp && DATOS.partidos.find(x => x.id === dp.id);
   const R = E.retro || {}, res = E.resumen || {};
   cont.innerHTML = `<h2>Escalera diaria <small class="nota">una sola apuesta al día, o ninguna</small></h2>
-    <p class="nota">El programa propone la selección más probable del día con cuota entre <b>${num(cmin)} y ${num(cmax)}</b> entre los partidos que pasan el filtro de seguridad. Tú pones la cuota real y la cantidad. <b>No es una apuesta segura:</b> a esas cuotas se falla cerca de 3 de cada 10 veces.</p>
+    <p class="nota">El programa propone la selección más probable del día con cuota entre <b>${num(cmin)} y ${num(cmax)}</b>, solo entre partidos que pasan el filtro de seguridad y solo en tipos de apuesta ya probados con resultados reales. Tú pones la cuota real y la cantidad. <b>No es una apuesta segura:</b> a esas cuotas se falla cerca de 3 de cada 10 veces.</p>
+    ${M.n >= 100 ? `<div class="aviso ${M.acierto < M.necesario ? "error" : "info"}"><b>Lo medido con ${miles(M.n)} apuestas reales de cuota ${num(cmin)}–${num(cmax)}:</b> el programa acertó el <b>${pct(M.acierto, 1)}</b> (prometía ${pct(M.prometia, 1)}), pero a esa cuota hace falta acertar el <b>${pct(M.necesario, 1)}</b> para no perder. Resultado: <b>${M.rendimiento >= 0 ? "+" : "−"}${num(Math.abs(M.rendimiento) * 100, 1)} soles por cada 100 apostados</b>. ${M.acierto < M.necesario ? "El análisis acierta lo que dice, pero el margen de la casa pesa más: en este rango de cuotas, a la larga se pierde. Solo cambia si Betano paga la «cuota mínima con valor» o más." : ""}</div>` : ""}
     <div class="panel-dos"><div>
-      <div class="bloque"><h3>Apuesta del día <small>${alDia ? `elegida ${hoy.elegida ? haceCuanto(hoy.elegida) : ""} · no cambia durante el día` : ""}</small></h3>${sinCap}${registrada}${dia}</div>
+      <div class="bloque"><h3>Apuesta del día <small>${alDia ? `revisada ${hoy.elegida ? haceCuanto(hoy.elegida) : ""} · ${prov ? "provisional hasta 3 h antes del partido" : "ya no cambia"}` : ""}</small></h3>${sinCap}${registrada}${dia}</div>
       ${p ? `<div class="bloque"><h3>Análisis de riesgo</h3><div class="listas">
           <div class="caja lista-ia fav"><h4>Factores favorables</h4>${lista(p.favorables, "Ningún dato destaca: se apoya solo en la probabilidad.")}</div>
           <div class="caja lista-ia rie"><h4>Factores desfavorables</h4>${lista(p.desfavorables, "Sin datos en contra destacables.")}</div>
@@ -160,7 +175,7 @@ function pintarEscalera() {
           <label>Tope por apuesta (S/, 0 = sin tope)<input id="esc-tope" type="number" min="0" step="1" value="${ESC.tope}"></label>
           <label>Avisarme si pierdo (% del inicial)<input id="esc-stop" type="number" min="5" max="100" step="5" value="${ESC.stop}"></label>` : ""}
         <button class="boton" id="esc-guardar">Guardar</button></div>
-        <p class="nota">${ESC.modo === "todo" ? "<b>Vas con todo en cada apuesta:</b> si aciertas, el capital crece con la cuota; si fallas una sola vez, queda en cero y la escalera termina." : "El importe propuesto es un porcentaje de tu capital actual."} La cantidad siempre la decides tú al registrar. Usa solo dinero que no necesites para tus gastos.</p></div>
+        <p class="nota">${ESC.modo === "todo" ? `<b>Vas con todo en cada apuesta:</b> si aciertas, el capital crece con la cuota; si fallas una sola vez, queda en cero y la escalera termina. Con el acierto real medido (${pct(M.acierto || 0.7, 1)}), encadenar 5 días seguidos sale ${seguidos(5)} veces y 10 días seguidos, ${seguidos(10)}.` : "El importe propuesto es un porcentaje de tu capital actual."} La cantidad siempre la decides tú al registrar. Usa solo dinero que no necesites para tus gastos.</p></div>
       <div class="bloque"><h3>Mi historial <small>${ESC.dias.length} apuestas</small></h3>
         ${ESC.dias.length ? `<table class="t"><tr><th>Fecha</th><th>Partido</th><th>Selección</th><th class="num">Cuota</th><th class="num">Cantidad</th><th>Resultado</th><th></th></tr>
           ${[...ESC.dias].sort((a, b) => b.fecha.localeCompare(a.fecha)).map(a => `<tr><td>${esc(a.fecha.slice(5))}</td><td>${esc(a.partido)}</td><td>${esc(a.sel)}</td><td class="num">${num(a.cuota)}</td><td class="num">${soles(a.monto)}</td>

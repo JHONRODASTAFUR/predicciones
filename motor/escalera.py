@@ -34,6 +34,8 @@ P10_MIN = 0.58              # la estimación más baja de la probabilidad no pue
 ANCHO_MAX = 0.22            # ancho máximo del intervalo (incertidumbre)
 EVIDENCIA_MIN = 60          # calidad mínima de los datos (0-100)
 MINUTOS_ANTES = 20          # no se recomienda un partido a punto de empezar
+HORAS_CONFIRMA = 3          # la apuesta del día solo queda firme cuando faltan 3 horas o menos para el partido
+MIN_FAMILIA = 100           # apuestas reales ya resueltas que necesita un tipo de mercado para poder elegirse
 IRREGULAR = 2.3             # desviación de la diferencia de goles en sus últimos partidos
 MARGEN_TIPICO = 0.06        # margen de la casa cuando no se conoce
 STAKE_RETRO = 0.02          # 2 % del capital en la prueba histórica
@@ -65,6 +67,84 @@ def irregular(ctx_lado):
         return False
     media = sum(d) / len(d)
     return math.sqrt(sum((x - media) ** 2 for x in d) / len(d)) >= IRREGULAR
+
+
+# ------------------------------------------------------------------ respaldo con resultados reales
+
+def familia(cod):
+    """Tipo de mercado, para medir con resultados reales si cumple lo que promete."""
+    if cod in ("1X", "X2"):
+        return "Doble oportunidad (1X / X2)"
+    if cod == "12":
+        return "Sin empate (12)"
+    if cod in ("1", "2"):
+        return "Gana un equipo"
+    if cod.startswith("DNB"):
+        return "Empate no válido"
+    if cod.startswith("AH"):
+        return "Hándicap ±1,5"
+    if cod.startswith("O"):
+        return f"Más de {cod[1:].replace('.', ',')} goles"
+    if cod.startswith("U"):
+        return f"Menos de {cod[1:].replace('.', ',')} goles"
+    if cod.startswith(("L_", "V_")):
+        return "Goles de un equipo"
+    if cod.startswith("BTTS"):
+        return "Ambos marcan"
+    return "Otros"
+
+
+def respaldo(hist):
+    """Por tipo de mercado: cuántas apuestas guardadas ya se resolvieron, cuánto acertaron y cuánto prometían.
+
+    Corrección del 12/12/2026: la escalera elegía mercados que nunca se habían probado con resultados reales (sobre
+    todo «sin empate»). Ahora un tipo de mercado solo se puede elegir si tiene al menos MIN_FAMILIA apuestas reales
+    resueltas y su acierto no queda claramente por debajo de lo prometido (más de 2 errores estándar)."""
+    acc = collections.defaultdict(lambda: [0, 0, 0.0])
+    for v in hist.values():
+        ap = v.get("apuesta") or {}
+        if not v.get("res") or ap.get("base") != "mercado":
+            continue
+        for x in (ap.get("perfiles") or {}).values():
+            if x.get("res") not in ("gana", "pierde") or not x.get("justa") or x.get("riesgo") == "alto":
+                continue
+            cuota = x.get("cuota_casa") or round(x["justa"] / (1 + MARGEN_TIPICO), 2)
+            if 1.20 <= cuota <= 1.60:
+                a = acc[familia(x["cod"])]
+                a[0] += 1
+                a[1] += x["res"] == "gana"
+                a[2] += x["p"]
+    out = {}
+    for k, (n, g, sp) in acc.items():
+        real, prometia = g / n, sp / n
+        ee = math.sqrt(max(real * (1 - real), 1e-9) / n)
+        out[k] = {"n": n, "real": round(real, 4), "prometia": round(prometia, 4),
+                  "ok": bool(n >= MIN_FAMILIA and real - prometia >= -2 * ee)}
+    return out
+
+
+def medido(hist):
+    """Lo que de verdad pasó con TODAS las apuestas guardadas cuya cuota cae en el rango de la escalera."""
+    n = g = 0
+    sp = sc = gan = 0.0
+    for v in hist.values():
+        ap = v.get("apuesta") or {}
+        if not v.get("res") or ap.get("base") != "mercado":
+            continue
+        for x in (ap.get("perfiles") or {}).values():
+            if x.get("res") not in ("gana", "pierde") or not x.get("justa"):
+                continue
+            cuota = x.get("cuota_casa") or round(x["justa"] / (1 + MARGEN_TIPICO), 2)
+            if CUOTA_MIN <= cuota <= CUOTA_MAX:
+                n += 1
+                g += x["res"] == "gana"
+                sp += x["p"]
+                sc += cuota
+                gan += (cuota - 1) if x["res"] == "gana" else -1
+    if not n:
+        return {"n": 0}
+    return {"n": n, "acierto": round(g / n, 4), "prometia": round(sp / n, 4), "cuota_media": round(sc / n, 3),
+            "necesario": round(n / sc, 4), "rendimiento": round(gan / n, 4)}
 
 
 # ------------------------------------------------------------------ filtro de seguridad
@@ -133,7 +213,7 @@ def _ficha(m, f, cuota, real, evidencia, tipo):
     mer = m.get("mercado") or {}
     return {
         "tipo": tipo, "id": m["id"], "lg": m["lg"], "fecha": m["fecha"], "h": m["h"]["n"], "a": m["a"]["n"],
-        "cod": f["cod"], "txt": f["txt"], "grupo": f.get("grupo"),
+        "cod": f["cod"], "txt": f["txt"], "grupo": f.get("grupo"), "familia": familia(f["cod"]),
         "p": f["p"], "p10": f.get("p10"), "p90": f.get("p90"), "prud": f.get("prud", f["p"]),
         "justa": f["justa"], "minima": f.get("minima"), "alerta": f.get("alerta"),
         "cuota_ref": cuota, "cuota_real": real, "proveedor": mer.get("proveedor") if real else None,
@@ -145,8 +225,9 @@ def _ficha(m, f, cuota, real, evidencia, tipo):
     }
 
 
-def _candidatos(partidos, ahora, abstener, rango, p10_min=P10_MIN):
-    """Mercados aptos de los partidos de hoy cuya cuota cae en `rango`. Devuelve (candidatos, motivos de descarte)."""
+def _candidatos(partidos, ahora, abstener, rango, p10_min=P10_MIN, validas=None):
+    """Mercados aptos de los partidos de hoy cuya cuota cae en `rango`. Devuelve (candidatos, motivos de descarte).
+    `validas` = respaldo(): si se pasa, solo entran los tipos de mercado con respaldo en resultados reales."""
     hoy = dia_local(ahora)
     limite = ahora + dt.timedelta(minutes=MINUTOS_ANTES)
     cands, motivos = [], collections.Counter()
@@ -163,6 +244,8 @@ def _candidatos(partidos, ahora, abstener, rango, p10_min=P10_MIN):
             cuota, real = cuota_de(f, margen)
             if not rango[0] <= cuota <= rango[1] or f.get("grupo") not in GRUPOS:
                 continue
+            if validas is not None and not (validas.get(familia(f["cod"])) or {}).get("ok"):
+                continue                       # tipo de mercado sin respaldo suficiente en los resultados reales
             mal = descartes_mercado(m, f, p10_min)
             evidencia = _evidencia(m, f)
             if not mal and evidencia < EVIDENCIA_MIN:
@@ -171,9 +254,11 @@ def _candidatos(partidos, ahora, abstener, rango, p10_min=P10_MIN):
                 motivos.update(mal[:1])
                 continue
             algun = True
-            # se prioriza la probabilidad prudente; un punto menos por cada aviso amarillo del partido
+            # se prioriza la probabilidad central; un punto menos por cada aviso amarillo del partido.
+            # (Antes se usaba la «probabilidad prudente», pero su intervalo es artificialmente estrecho en el mercado
+            # «sin empate» y por eso salía elegido casi siempre: corregido el 12/12/2026.)
             avisos = sum(1 for s in m.get("senales") or [] if s.get("nivel") == "amarillo")
-            puntos = f.get("prud", f["p"]) - 0.01 * min(avisos, 3) - (0.01 if m["pred"].get("conf") == "media" else 0)
+            puntos = f["p"] - 0.01 * min(avisos, 3) - (0.01 if m["pred"].get("conf") == "media" else 0)
             # si la apuesta depende de un equipo que ya no se juega nada en la tabla, pierde dos puntos (puede rotar)
             lado, _ = inteligencia.orientacion(f["cod"])
             nec = ((m.get("necesidad") or {}).get(lado) or {}) if lado else {}
@@ -186,10 +271,18 @@ def _candidatos(partidos, ahora, abstener, rango, p10_min=P10_MIN):
     return cands, motivos
 
 
-def elegir(partidos, ahora, abstener=()):
-    """La apuesta del día (una sola) o el aviso de que hoy no hay."""
+def elegir(partidos, ahora, abstener=(), validas=None, preferida=None):
+    """La apuesta del día (una sola) o el aviso de que hoy no hay.
+    `preferida` = (id del partido, código) de la elección provisional: si todavía pasa el filtro, se mantiene."""
+    if preferida:
+        cands, _ = _candidatos(partidos, ahora, abstener, (CUOTA_MIN, CUOTA_MAX), validas=validas)
+        igual = next((c for c in cands if (c[3], c[5]["cod"]) == tuple(preferida)), None)
+        if igual:
+            _, ev, _, _, m, f, cuota, real = igual
+            return {"estado": "apuesta", "pick": _ficha(m, f, cuota, real, ev, "escalera"), "candidatos": len(cands),
+                    "partidos_aptos": len({c[3] for c in cands})}, None
     # duplicadora: solo desplaza a la apuesta normal si su cuota REAL supera la cuota mínima (tiene valor de verdad)
-    dup, _ = _candidatos(partidos, ahora, abstener, (DUP_MIN, DUP_MAX), p10_min=0.38)
+    dup, _ = _candidatos(partidos, ahora, abstener, (DUP_MIN, DUP_MAX), p10_min=0.38, validas=validas)
     dup = [c for c in dup if c[1] >= 70 and c[4]["pred"].get("conf") == "alta"]
     duplicadora = None
     if dup:
@@ -198,7 +291,7 @@ def elegir(partidos, ahora, abstener=()):
         duplicadora = dict(_ficha(m, f, cuota, real, ev, "duplicadora"), cumple=cumple)
         if cumple:
             return {"estado": "apuesta", "pick": duplicadora, "candidatos": len(dup)}, duplicadora
-    cands, motivos = _candidatos(partidos, ahora, abstener, (CUOTA_MIN, CUOTA_MAX))
+    cands, motivos = _candidatos(partidos, ahora, abstener, (CUOTA_MIN, CUOTA_MAX), validas=validas)
     if not cands:
         return {"estado": "sin_apuesta", "mensaje": MENSAJE_NO,
                 "motivos": [f"{n} partido{'s' if n > 1 else ''}: {t}" for t, n in motivos.most_common(4)]
@@ -272,19 +365,47 @@ def actualizar(ruta, partidos, eventos_por_id, hist, ahora, marcador_90, liquida
     # resultados reales de las apuestas ya elegidas
     for d in dias.values():
         pick = d.get("pick")
+        if d.get("res") == "sin_liquidar" and d.get("marcador") == [0, 0]:
+            d["res"] = liquidar(pick["cod"], 0, 0)          # un 0-0 final también era 0-0 a los 90 minutos
         if not pick or d.get("res"):
             continue
         e = eventos_por_id.get(pick["id"])
         if e and e.get("fin") and e["h"].get("g") is not None:
             m90 = marcador_90(e)
+            if m90 is None and e["h"]["g"] == 0 and e["a"]["g"] == 0:
+                m90 = (0, 0)                    # terminó 0-0 (aunque hubiera prórroga): a los 90' también iba 0-0
             d["res"] = liquidar(pick["cod"], *m90) if m90 is not None else "sin_liquidar"
             d["marcador"] = list(m90) if m90 is not None else [e["h"]["g"], e["a"]["g"]]
     hoy = dia_local(ahora)
     actual = dias.get(hoy)
-    eleccion, duplicadora = elegir(partidos, ahora, abstener)
-    if actual is None or actual.get("estado") == "sin_apuesta":
-        # una vez fijada la apuesta del día ya no se cambia: una sola recomendación por día
+    resp = respaldo(hist or {})
+    validas = resp if sum(x["n"] for x in resp.values()) >= 300 else None      # con poco historial no hay con qué filtrar
+    if actual and actual.get("estado") == "provisional" and \
+            _t(actual["pick"]["fecha"]) <= ahora + dt.timedelta(minutes=MINUTOS_ANTES):
+        actual["estado"] = "apuesta"            # el partido ya empieza y no hubo cómo revisarla: queda como la del día
+        actual.pop("confirma", None)
+    provisional = bool(actual and actual.get("estado") == "provisional" and actual["pick"].get("tipo") == "escalera")
+    eleccion, duplicadora = elegir(partidos, ahora, abstener, validas,
+                                   (actual["pick"]["id"], actual["pick"]["cod"]) if provisional else None)
+    if actual is None or actual.get("estado") in ("sin_apuesta", "provisional"):
+        # Mientras falten más de HORAS_CONFIRMA horas, la elección es PROVISIONAL: se vuelve a evaluar en cada
+        # actualización y, si deja de cumplir el filtro, se cambia por la siguiente mejor o se queda sin apuesta.
+        # Solo queda FIRME cerca del partido, cuando ya hay más información (cuotas, bajas, alineación).
+        previa, cambio, dup_previa = (actual or {}).get("pick"), (actual or {}).get("cambio"), (actual or {}).get("duplicadora")
         actual = dias[hoy] = dict(eleccion, elegida=ahora.isoformat(timespec="seconds"))
+        if cambio:
+            actual["cambio"] = cambio
+        if dup_previa and actual.get("pick", {}).get("tipo") != "duplicadora":
+            actual["duplicadora"] = dup_previa
+        if actual.get("pick"):
+            inicio = _t(actual["pick"]["fecha"])
+            if inicio - ahora > dt.timedelta(hours=HORAS_CONFIRMA):
+                actual["estado"] = "provisional"
+                actual["confirma"] = (inicio - dt.timedelta(hours=HORAS_CONFIRMA)).isoformat(timespec="seconds")
+            if previa and (previa["id"], previa["cod"]) != (actual["pick"]["id"], actual["pick"]["cod"]):
+                actual["cambio"] = f"antes era «{previa['txt']}» ({previa['h']} vs {previa['a']}): dejó de ser la mejor opción"
+        elif previa:
+            actual["cambio"] = f"se retiró «{previa['txt']}» ({previa['h']} vs {previa['a']}): dejó de cumplir el filtro"
     elif actual.get("pick") and not actual.get("res"):
         # la apuesta sigue fijada, pero se avisa si antes de empezar dejó de cumplir el filtro
         m = next((x for x in partidos if x["id"] == actual["pick"]["id"]), None)
@@ -308,6 +429,9 @@ def actualizar(ruta, partidos, eventos_por_id, hist, ahora, marcador_90, liquida
         "hoy": dict(actual, fecha=hoy),
         "dias": [dict(v, fecha=k) for k, v in sorted(dias.items(), reverse=True)][:60],
         "resumen": _resumen(dias), "retro": retro(hist or {}),
+        "familias": [dict(v, nombre=k) for k, v in sorted(resp.items(), key=lambda t: -t[1]["n"])],
+        "medido": medido(hist or {}),
         "reglas": {"cuota": [CUOTA_MIN, CUOTA_MAX], "duplicadora": [DUP_MIN, DUP_MAX], "p10_min": P10_MIN,
-                   "evidencia_min": EVIDENCIA_MIN, "minutos_antes": MINUTOS_ANTES},
+                   "evidencia_min": EVIDENCIA_MIN, "minutos_antes": MINUTOS_ANTES, "horas_confirma": HORAS_CONFIRMA,
+                   "min_familia": MIN_FAMILIA},
     }

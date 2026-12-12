@@ -415,6 +415,7 @@ class Escalera(unittest.TestCase):
             ruta = Path(d) / "escalera.json"
             a = escalera.actualizar(ruta, [_pe(1, prud=0.70)], {}, {}, AHORA, liq, modelo.liquidar)
             self.assertEqual(a["hoy"]["pick"]["id"], "1")
+            self.assertEqual(a["hoy"]["estado"], "apuesta")           # faltan 3 h o menos: queda firme
             # más tarde aparece un partido mejor: la apuesta del día NO cambia
             b = escalera.actualizar(ruta, [_pe(1, prud=0.70), _pe(2, prud=0.78)], {}, {}, AHORA + dt.timedelta(hours=1), liq, modelo.liquidar)
             self.assertEqual(b["hoy"]["pick"]["id"], "1")
@@ -430,6 +431,59 @@ class Escalera(unittest.TestCase):
             self.assertEqual(ayer["res"], "gana")
             self.assertEqual(z["resumen"]["ganadas"], 1)
             self.assertEqual(z["hoy"]["estado"], "sin_apuesta")       # hoy no hay partidos: no se inventa nada
+
+    def test_provisional_hasta_tres_horas_antes(self):
+        import tempfile
+        liq = lambda e: (e["h"]["g"], e["a"]["g"])                    # noqa: E731
+        with tempfile.TemporaryDirectory() as d:
+            ruta = Path(d) / "escalera.json"
+            # faltan 8 horas: la elección es provisional y dice a qué hora se confirma
+            a = escalera.actualizar(ruta, [_pe(1, horas=8, prud=0.72), _pe(2, horas=9, prud=0.70)], {}, {}, AHORA, liq, modelo.liquidar)
+            self.assertEqual((a["hoy"]["estado"], a["hoy"]["pick"]["id"]), ("provisional", "1"))
+            self.assertIn("confirma", a["hoy"])
+            # antes de confirmarse deja de cumplir el filtro (cuotas en contra): se CAMBIA por la siguiente, no solo se avisa
+            mala = _pe(1, horas=8, prud=0.72, disc=[{"tipo": "cuotas", "texto": "las cuotas se alejan"}])
+            b = escalera.actualizar(ruta, [mala, _pe(2, horas=9, prud=0.70)], {}, {}, AHORA + dt.timedelta(hours=2), liq, modelo.liquidar)
+            self.assertEqual(b["hoy"]["pick"]["id"], "2")
+            self.assertIn("cambio", b["hoy"])
+            # ya dentro de las 3 horas queda firme y no se toca aunque aparezca otra mejor
+            c = escalera.actualizar(ruta, [_pe(2, horas=9, prud=0.70), _pe(3, horas=10, prud=0.78)], {}, {},
+                                    AHORA + dt.timedelta(hours=6, minutes=30), liq, modelo.liquidar)
+            self.assertEqual((c["hoy"]["estado"], c["hoy"]["pick"]["id"]), ("apuesta", "2"))
+            # si ninguna cumple antes de confirmarse, el día queda sin apuesta
+            with tempfile.TemporaryDirectory() as d2:
+                r2 = Path(d2) / "escalera.json"
+                escalera.actualizar(r2, [_pe(1, horas=8)], {}, {}, AHORA, liq, modelo.liquidar)
+                z = escalera.actualizar(r2, [mala], {}, {}, AHORA + dt.timedelta(hours=1), liq, modelo.liquidar)
+                self.assertEqual(z["hoy"]["estado"], "sin_apuesta")
+                self.assertIn("cambio", z["hoy"])
+
+    def test_solo_mercados_con_respaldo_real(self):
+        def fila(cod, gana):
+            return {"fecha": "2026-11-01T20:00Z", "res": [1, 0], "apuesta": {"base": "mercado", "perfiles": {
+                "equilibrado": {"cod": cod, "p": 0.70, "justa": 1.43, "riesgo": "bajo", "res": "gana" if gana else "pierde"}}}}
+        hist = {f"a{k}": fila("1X", k % 10 < 7) for k in range(200)}             # 70 % real, prometía 70 %: cumple
+        hist.update({f"b{k}": fila("O1.5", k % 10 < 5) for k in range(200)})     # 50 % real, prometía 70 %: no cumple
+        hist.update({f"c{k}": fila("DNB1", True) for k in range(20)})            # muy pocas apuestas: sin respaldo
+        resp = escalera.respaldo(hist)
+        self.assertTrue(resp["Doble oportunidad (1X / X2)"]["ok"])
+        self.assertFalse(resp["Más de 1,5 goles"]["ok"])
+        self.assertFalse(resp["Empate no válido"]["ok"])
+        self.assertNotIn("Sin empate (12)", resp)                      # nunca se probó con resultados reales
+        partidos = [_pe(1, prud=0.76, cod="12"), _pe(2, prud=0.74, cod="O1.5", grupo="Goles"), _pe(3, prud=0.69)]
+        r, _ = escalera.elegir(partidos, AHORA, validas=resp)
+        self.assertEqual(r["pick"]["id"], "3")                         # la única con respaldo, aunque prometa menos
+        r, _ = escalera.elegir(partidos[:2], AHORA, validas=resp)
+        self.assertEqual(r["estado"], "sin_apuesta")
+
+    def test_cero_a_cero_con_prorroga_se_liquida(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            ruta = Path(d) / "escalera.json"
+            escalera.actualizar(ruta, [_pe(1, cod="DNB1", grupo="Empate no válido")], {}, {}, AHORA, lambda e: None, modelo.liquidar)
+            fin = {"1": {"fin": True, "h": {"g": 0}, "a": {"g": 0}}}
+            z = escalera.actualizar(ruta, [], fin, {}, AHORA + dt.timedelta(days=1), lambda e: None, modelo.liquidar)
+            self.assertEqual(next(x for x in z["dias"] if x.get("pick"))["res"], "devuelve")
 
     def test_prueba_historica(self):
         hist = {}
